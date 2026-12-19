@@ -35,7 +35,7 @@
     "@rollup/plugin-babel": "7.2.1",
     "@timmo001/oxlint-rules": "0.7.1",
     "oxlint": "1.96.0",
-    "oxlint-tsgolint": "7.0.2009",
+    "oxlint-tsgolint": "7.1.2000",
     "prettier": "3.10.3",
     "rolldown": "1.5.1",
     "rollup-plugin-serve": "3.0.2",
