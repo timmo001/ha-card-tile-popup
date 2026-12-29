@@ -15,13 +15,6 @@ interface LovelaceCardConfig {
   type: string;
 }
 
-type CustomCardRegistration = {
-  type: string;
-  name: string;
-  description: string;
-  preview: boolean;
-};
-
 type PickerCard = {
   type: string;
   name: string;
@@ -30,12 +23,6 @@ type PickerCard = {
   isEnergy?: boolean;
   isSuggested?: boolean;
 };
-
-declare global {
-  interface Window {
-    customCards?: CustomCardRegistration[];
-  }
-}
 
 const CLIPBOARD_KEY = "dashboardCardClipboard";
 
@@ -222,17 +209,19 @@ export class TilePopupCardPicker extends LitElement {
       }))
       .sort((left, right) => compareText(left.name, right.name));
 
-    return [...builtin, ...energy, ...custom].sort((left, right) => {
-      if (left.isSuggested && !right.isSuggested) {
-        return -1;
-      }
+    return [...builtin, ...energy, ...custom].sort(
+      (left: PickerCard, right: PickerCard) => {
+        if (left.isSuggested && !right.isSuggested) {
+          return -1;
+        }
 
-      if (!left.isSuggested && right.isSuggested) {
-        return 1;
-      }
+        if (!left.isSuggested && right.isSuggested) {
+          return 1;
+        }
 
-      return compareText(left.name, right.name);
-    });
+        return compareText(left.name, right.name);
+      }
+    );
   }
 
   private _filterCards(cards: PickerCard[]): PickerCard[] {

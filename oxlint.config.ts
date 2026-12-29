@@ -5,7 +5,8 @@ export default defineConfig({
   extends: [recommended],
   options: {
     typeAware: true,
+    typeCheck: true,
     maxWarnings: 0,
   },
-  ignorePatterns: ["vendor/**"],
+  ignorePatterns: ["vendor/**", ".agents/skills/**"],
 });
