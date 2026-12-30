@@ -41,3 +41,5 @@ cards:
   - type: markdown
     content: Hello from the popup!
 ```
+
+The popup has the label as its title. It opens beside the tile, or as a bottom sheet on a small screen. Close it with the close button, Escape, the browser's Back button or a press outside it.
