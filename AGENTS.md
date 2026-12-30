@@ -1,6 +1,6 @@
 # Tile Popup Card
 
-A Home Assistant dashboard card (`custom:tile-popup`): a tile that opens a popup holding other cards. It's written in Lit and TypeScript and built into one module, `dist/tile-popup.js`, which HACS and manual installs load.
+A Home Assistant dashboard card (`custom:tile-popup`): a tile that opens a popup holding other cards. It's written in Lit and TypeScript and built into one module, `dist/tile-popup.js`, which Marketplace and manual installs load.
 
 ## Stack
 
@@ -20,6 +20,6 @@ A Home Assistant dashboard card (`custom:tile-popup`): a tile that opens a popup
 ## Rollout
 
 - Changes go straight to `main`, with a short imperative commit subject. Upkeep applies the dependency updates, following `renovate.json`.
-- CI runs Lint, Build and HACS Validate from the shared workflows in `timmo001/workflows`, pinned to a tag.
+- CI runs Lint, Build and Marketplace Validate from the shared workflows in `timmo001/workflows`, pinned to a tag.
 - A release is a published GitHub release. The Release workflow builds `tile-popup.js` and attaches it. Don't hand-edit `dist/`.
-- The README's install steps are what HACS users follow, so keep them accurate when install changes.
+- The README's install steps are what Marketplace users follow, so keep them accurate when install changes.
