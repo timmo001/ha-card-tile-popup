@@ -8,7 +8,9 @@ import {
   type TilePopupConfig,
 } from "./tile-popup-config";
 
-type HomeAssistant = object;
+interface HomeAssistant {
+  localize?(key: string): string;
+}
 
 interface LovelaceGridOptions {
   columns?: number | "full";
@@ -40,75 +42,135 @@ declare global {
   }
 }
 
-const NARROW_MEDIA_QUERY = "(max-width: 870px), all and (max-height: 870px)";
+export interface TilePopupDialogParams {
+  title: string;
+  cards: LovelaceCardConfig[];
+  width?: TilePopupConfig["width"];
+  anchor: Element;
+  onClosed: () => void;
+}
+
+// The same as Home Assistant's ha-adaptive-dialog
+const BOTTOM_SHEET_MEDIA_QUERY = "(max-width: 870px), (max-height: 500px)";
+
+const CLOSE_ICON_PATH =
+  "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z";
 
 type WaPopoverElement = HTMLElement & {
-  anchor: Element | null;
+  open: boolean;
 };
 
+// The open popovers, the top one last. Web Awesome closes every other one on
+// Escape and when one opens, and the page stays locked until the last closes.
+const openPopovers: TilePopupDialog[] = [];
+
+let unlockBodyScroll: (() => void) | undefined;
+
+// The same as Home Assistant's ScrollLockMixin
+const lockBodyScroll = (): (() => void) => {
+  const { body, documentElement: root } = document;
+  const { overflow } = body.style;
+  const gutter = root.style.getPropertyValue("scrollbar-gutter");
+
+  if (window.innerWidth > root.clientWidth) {
+    root.style.setProperty("scrollbar-gutter", "stable");
+  }
+
+  body.style.overflow = "hidden";
+
+  return () => {
+    body.style.overflow = overflow;
+    root.style.setProperty("scrollbar-gutter", gutter);
+  };
+};
+
+/**
+ * The popup, opened through Home Assistant's dialog manager.
+ *
+ * It follows ha-adaptive-popover: a popover beside the tile, and a bottom
+ * sheet on a small screen. That element isn't used itself, as Home Assistant
+ * only loads it along with the few dialogs that need it, such as the date
+ * picker, and a custom card can't load it. What it's made of is loaded with
+ * the app.
+ */
 @customElement("tile-popup-dialog")
 export class TilePopupDialog extends LitElement {
   @property({ attribute: false }) public hass?: HomeAssistant;
 
-  @property({ attribute: false }) public cards: LovelaceCardConfig[] = [];
-
-  @property({ attribute: false }) public anchor?: Element;
-
-  @property({ attribute: false }) public width?: TilePopupConfig["width"];
-
   @query("wa-popover") private _popover?: WaPopoverElement;
 
-  @state() private _narrow = false;
+  @state() private _params?: TilePopupDialogParams;
 
-  @state() private _open = true;
+  @state() private _open = false;
 
   @state() private _popoverOpen = false;
 
   @state() private _cardElements: LovelaceCardElement[] = [];
 
-  private _unsubMediaQuery?: () => void;
+  // Decided once each time it opens, as Home Assistant does. Changing it while
+  // open would rebuild the popup around what's being edited in it.
+  private _usePopover = false;
+
+  private _allowPopoverHide = false;
 
   private _openPopoverAnimationFrame?: number;
 
-  private _locationPath?: string;
+  private _closing?: { promise: Promise<boolean>; resolve: () => void };
 
-  connectedCallback() {
-    super.connectedCallback();
-    const mql = window.matchMedia(NARROW_MEDIA_QUERY);
-    this._narrow = mql.matches;
+  public showDialog(params: TilePopupDialogParams): void {
+    this._usePopover =
+      !window.matchMedia(BOTTOM_SHEET_MEDIA_QUERY).matches &&
+      customElements.get("wa-popover") !== undefined;
+    this._params?.onClosed();
+    this._params = params;
+    this._open = true;
+    this._allowPopoverHide = false;
 
-    const handler = (ev: MediaQueryListEvent) => {
-      this._narrow = ev.matches;
-    };
+    const width = computeTilePopupPopoverWidth(params.width);
 
-    mql.addEventListener("change", handler);
-    this._unsubMediaQuery = () => mql.removeEventListener("change", handler);
+    if (width) {
+      this.style.setProperty("--tile-popup-width", width);
+    } else {
+      this.style.removeProperty("--tile-popup-width");
+    }
 
-    this.addEventListener("hass-more-info", this._forwardEvent);
-    this.addEventListener("location-changed", this._handleNavigate);
-    window.addEventListener("popstate", this._handleNavigate);
-    window.addEventListener("location-changed", this._handleNavigate);
-    this._locationPath = window.location.pathname;
+    void this._createCardElements(params);
+  }
+
+  public closeDialog(): Promise<boolean> | boolean {
+    if (!this._params) {
+      return true;
+    }
+
+    if (!this._closing) {
+      let resolve = () => {};
+
+      const promise = new Promise<boolean>((done) => {
+        resolve = () => done(true);
+      });
+
+      this._closing = { promise, resolve };
+    }
+
+    const { promise } = this._closing;
+    this._close();
+
+    return promise;
   }
 
   disconnectedCallback() {
-    this._cancelScheduledPopoverOpen();
-    this._unsubMediaQuery?.();
-    this._unsubMediaQuery = undefined;
-    this.removeEventListener("hass-more-info", this._forwardEvent);
-    this.removeEventListener("location-changed", this._handleNavigate);
-    window.removeEventListener("popstate", this._handleNavigate);
-    window.removeEventListener("location-changed", this._handleNavigate);
     super.disconnectedCallback();
+
+    // The dialog manager keeps one element and moves it to the tile that opens
+    // it, which disconnects it for a moment
+    queueMicrotask(() => {
+      if (!this.isConnected) {
+        this._handleClosed();
+      }
+    });
   }
 
   protected willUpdate(changedProperties: PropertyValues<this>) {
-    if (changedProperties.has("cards")) {
-      this._open = true;
-      this._popoverOpen = false;
-      void this._createCardElements(this.cards);
-    }
-
     if (changedProperties.has("hass")) {
       for (const element of this._cardElements) {
         element.hass = this.hass;
@@ -116,17 +178,44 @@ export class TilePopupDialog extends LitElement {
     }
   }
 
-  // Built through the public card helpers rather than hui-section, which only
-  // a full dashboard loads. Home Assistant's embed components define the
-  // helpers but not the dashboard's section elements.
-  private async _createCardElements(cards: LovelaceCardConfig[]) {
-    const helpers = await window.loadCardHelpers?.();
-
-    if (!helpers || cards !== this.cards) {
+  protected override updated() {
+    if (!this._open || !this._usePopover || this._popoverOpen) {
       return;
     }
 
-    this._cardElements = cards.map((config, index) =>
+    this._openPopoverAnimationFrame ??= requestAnimationFrame(() => {
+      this._openPopoverAnimationFrame = undefined;
+      this._popoverOpen = this._open;
+    });
+  }
+
+  private _close = () => {
+    this._open = false;
+
+    if (!this._usePopover) {
+      return;
+    }
+
+    if (this._popoverOpen) {
+      this._allowPopoverHide = true;
+      this._popoverOpen = false;
+    } else if (!this._popover?.open) {
+      // Closed again before it was shown, so there's no animation to wait for
+      this._handleClosed();
+    }
+  };
+
+  // Built through the public card helpers rather than hui-section, which only
+  // a full dashboard loads. Home Assistant's embed components define the
+  // helpers but not the dashboard's section elements.
+  private async _createCardElements(params: TilePopupDialogParams) {
+    const helpers = await window.loadCardHelpers?.();
+
+    if (!helpers || params !== this._params) {
+      return;
+    }
+
+    this._cardElements = params.cards.map((config, index) =>
       this._createCardElement(helpers, config, index)
     );
   }
@@ -175,7 +264,7 @@ export class TilePopupDialog extends LitElement {
   private _renderCard(element: LovelaceCardElement, index: number) {
     const { columns, rows } = computeCardGridSize({
       ...element.getGridOptions?.(),
-      ...this.cards[index]?.grid_options,
+      ...this._params?.cards[index]?.grid_options,
     });
 
     return html`<div
@@ -193,75 +282,12 @@ export class TilePopupDialog extends LitElement {
     </div>`;
   }
 
-  protected override updated(changedProperties: PropertyValues<this>) {
-    if (changedProperties.has("width")) {
-      const popoverWidth = computeTilePopupPopoverWidth(this.width);
-
-      if (popoverWidth !== undefined) {
-        this.style.setProperty("--tile-popup-width", popoverWidth);
-      } else {
-        this.style.removeProperty("--tile-popup-width");
-      }
-    }
-
-    if (this._presentationMode !== "popover") {
-      this._cancelScheduledPopoverOpen();
-      this._popoverOpen = false;
-
-      return;
-    }
-
-    this._syncPopoverAnchor();
-
-    if (!this._open) {
-      this._cancelScheduledPopoverOpen();
-      this._popoverOpen = false;
-
-      return;
-    }
-
-    if (this._popoverOpen || this._openPopoverAnimationFrame !== undefined) {
-      return;
-    }
-
-    this._openPopoverAnimationFrame = requestAnimationFrame(() => {
-      this._openPopoverAnimationFrame = undefined;
-      this._syncPopoverAnchor();
-
-      if (this._open && this._presentationMode === "popover") {
-        this._popoverOpen = true;
-      }
-    });
-  }
-
-  private _cancelScheduledPopoverOpen() {
-    if (this._openPopoverAnimationFrame === undefined) {
-      return;
-    }
-
-    cancelAnimationFrame(this._openPopoverAnimationFrame);
-    this._openPopoverAnimationFrame = undefined;
-  }
-
-  private _syncPopoverAnchor() {
-    const anchor = this.anchor ?? null;
-
-    if (this._popover && this._popover.anchor !== anchor) {
-      this._popover.anchor = anchor;
-    }
-  }
-
-  private get _presentationMode(): "popover" | "bottom-sheet" {
-    return this._narrow ? "bottom-sheet" : "popover";
-  }
-
   protected override render() {
-    if (!this.hass || !this.cards.length) {
+    if (!this.hass || !this._params) {
       return nothing;
     }
 
-    const presentationMode = this._presentationMode;
-    const popupLabel = "Popup";
+    const { title, anchor } = this._params;
 
     const content = html`<div class="cards">
       ${this._cardElements.map((element, index) =>
@@ -269,139 +295,173 @@ export class TilePopupDialog extends LitElement {
       )}
     </div>`;
 
-    if (presentationMode === "bottom-sheet") {
-      return html`<ha-bottom-sheet
+    if (!this._usePopover) {
+      return html`<ha-adaptive-dialog
         .open=${this._open}
-        flexContent
-        aria-label=${popupLabel}
-        @closed=${this._handleBottomSheetClosed}
+        .headerTitle=${title}
+        @closed=${this._handleAdaptiveDialogClosed}
       >
-        <div class="bottom-sheet-surface">${content}</div>
-      </ha-bottom-sheet>`;
+        ${content}
+      </ha-adaptive-dialog>`;
     }
 
     return html`<wa-popover
       .open=${this._popoverOpen}
-      .anchor=${this.anchor ?? null}
+      .anchor=${anchor}
       auto-size="vertical"
       auto-size-padding="16"
       placement="bottom"
       without-arrow
       trap-focus
-      role="dialog"
-      aria-modal="true"
-      aria-label=${popupLabel}
+      @pointerdown=${this._handlePopoverPointerDown}
       @wa-show=${this._handlePopoverShow}
       @wa-hide=${this._handlePopoverHide}
       @wa-after-hide=${this._handlePopoverAfterHide}
     >
-      <div class="popover-surface">${content}</div>
+      <div class="popover-surface">
+        <ha-dialog-header>
+          <ha-icon-button
+            slot="navigationIcon"
+            .label=${this.hass.localize?.("ui.common.close") || "Close"}
+            .path=${CLOSE_ICON_PATH}
+            @click=${this._close}
+          ></ha-icon-button>
+          <span slot="title">${title}</span>
+        </ha-dialog-header>
+        <div class="body">${content}</div>
+      </div>
     </wa-popover>`;
   }
 
+  private get _popoverDialog() {
+    return this._popover?.shadowRoot?.querySelector("dialog");
+  }
+
+  // Not one from inside it, such as a dropdown, or from the popover of an
+  // earlier view, which Web Awesome only closes when the next one opens
+  private _isFromPopover(ev: Event): boolean {
+    return ev.target === this._popover;
+  }
+
   private _handlePopoverShow = (ev: Event) => {
-    if (ev.eventPhase === Event.AT_TARGET) {
-      this._open = true;
+    if (this._isFromPopover(ev)) {
+      // The popover's own dialog is what a screen reader announces, and it
+      // doesn't take a name from outside its shadow root
+      this._popoverDialog?.setAttribute(
+        "aria-label",
+        this._params?.title ?? ""
+      );
+      unlockBodyScroll ??= lockBodyScroll();
+      openPopovers.push(this);
+    }
+  };
+
+  // A press outside the popover lands on its dialog, not its body
+  private _handlePopoverPointerDown = (ev: PointerEvent) => {
+    const dialog = this._popoverDialog;
+    const body = this._popover?.shadowRoot?.querySelector(".body");
+    const path = ev.composedPath();
+
+    if (dialog && path.includes(dialog) && !(body && path.includes(body))) {
+      this._close();
     }
   };
 
   private _handlePopoverHide = (ev: Event) => {
-    if (ev.eventPhase !== Event.AT_TARGET) {
+    if (!this._isFromPopover(ev) || this._allowPopoverHide) {
       return;
     }
 
-    // Prevent the popover from closing if a more-info dialog is actively open
-    const ha = document.querySelector("home-assistant");
+    // A press or Escape meant for a popup or more-info dialog on top of this
+    const moreInfoDialog = document
+      .querySelector("home-assistant")
+      ?.shadowRoot?.querySelector("ha-more-info-dialog");
 
-    const moreInfoDialog = ha?.shadowRoot?.querySelector("ha-more-info-dialog");
-
-    if (moreInfoDialog?.shadowRoot?.children.length) {
+    if (
+      openPopovers[openPopovers.length - 1] !== this ||
+      moreInfoDialog?.shadowRoot?.children.length
+    ) {
       ev.preventDefault();
     }
   };
 
   private _handlePopoverAfterHide = (ev: Event) => {
-    if (ev.eventPhase !== Event.AT_TARGET) {
-      return;
-    }
-
-    this._open = false;
-    this._popoverOpen = false;
-    this.dispatchEvent(new CustomEvent("closed"));
-  };
-
-  private _handleBottomSheetClosed = (ev: Event) => {
-    if (ev.eventPhase !== Event.AT_TARGET) {
-      return;
-    }
-
-    this._open = false;
-    this._popoverOpen = false;
-    this.dispatchEvent(new CustomEvent("closed"));
-  };
-
-  private _forwardEvent = (ev: Event) => {
-    ev.stopPropagation();
-    const ha = document.querySelector("home-assistant");
-
-    if (ha) {
-      ha.dispatchEvent(
-        new CustomEvent(ev.type, {
-          bubbles: true,
-          composed: true,
-          // Home Assistant's fireEvent dispatches a plain Event with detail
-          // added, not a CustomEvent
-          detail: "detail" in ev ? ev.detail : undefined,
-        })
-      );
+    if (this._isFromPopover(ev)) {
+      this._handleClosed();
     }
   };
 
-  private _handleNavigate = (ev: Event) => {
-    // Only close on actual path changes, not query param updates (e.g. more-info dialog)
-    if (window.location.pathname === this._locationPath) {
-      return;
-    }
-
-    if (ev.type === "location-changed") {
+  private _handleAdaptiveDialogClosed = (ev: Event) => {
+    if (ev.eventPhase === Event.AT_TARGET) {
       ev.stopPropagation();
-      const ha = document.querySelector("home-assistant");
+      this._handleClosed();
+    }
+  };
 
-      if (ha) {
-        ha.dispatchEvent(
-          new CustomEvent(ev.type, {
-            bubbles: true,
-            composed: true,
-            detail: "detail" in ev ? ev.detail : undefined,
-          })
-        );
+  private _handleClosed() {
+    if (this._openPopoverAnimationFrame !== undefined) {
+      cancelAnimationFrame(this._openPopoverAnimationFrame);
+      this._openPopoverAnimationFrame = undefined;
+    }
+
+    if (openPopovers.includes(this)) {
+      openPopovers.splice(openPopovers.indexOf(this), 1);
+
+      if (!openPopovers.length) {
+        unlockBodyScroll?.();
+        unlockBodyScroll = undefined;
       }
     }
 
-    this._open = false;
-    this._popoverOpen = false;
-    this.dispatchEvent(new CustomEvent("closed"));
-  };
+    const params = this._params;
 
-  static styles = css`
-    ha-bottom-sheet {
-      --dialog-content-padding: 0;
-      --ha-bottom-sheet-height: calc(100dvh - var(--ha-space-12));
-      --ha-bottom-sheet-max-height: var(--ha-bottom-sheet-height);
-      --ha-bottom-sheet-padding: 0;
-      --ha-bottom-sheet-content-padding: 0;
+    if (!params) {
+      return;
     }
 
+    this._open = false;
+    this._popoverOpen = false;
+    this._allowPopoverHide = false;
+    this._params = undefined;
+    this._cardElements = [];
+    this._closing?.resolve();
+    this._closing = undefined;
+    params.onClosed();
+    this.dispatchEvent(
+      new CustomEvent("dialog-closed", {
+        bubbles: true,
+        composed: true,
+        detail: { dialog: this.localName },
+      })
+    );
+  }
+
+  static styles = css`
+    :host {
+      --dialog-content-padding: 0 var(--ha-space-4) var(--ha-space-4);
+    }
+
+    /* The same as ha-adaptive-popover, apart from the width and height */
     wa-popover {
+      --full-width: var(
+        --ha-dialog-width-full,
+        min(95vw, var(--safe-width, 100vw))
+      );
       --width: min(
         var(
           --tile-popup-width,
-          calc(
-            1 * var(--ha-view-sections-column-max-width, 500px) + 0 *
-              var(--ha-view-sections-column-gap, 32px)
-          )
+          var(--ha-view-sections-column-max-width, 500px)
         ),
-        95vw
+        var(--full-width)
+      );
+      --max-width: var(--width);
+      --show-duration: var(
+        --ha-dialog-show-duration,
+        var(--ha-animation-duration-normal, 250ms)
+      );
+      --hide-duration: var(
+        --ha-dialog-hide-duration,
+        var(--ha-animation-duration-normal, 250ms)
       );
       --wa-color-surface-raised: var(
         --ha-dialog-surface-background,
@@ -411,6 +471,10 @@ export class TilePopupDialog extends LitElement {
         --ha-dialog-border-radius,
         var(--ha-border-radius-3xl)
       );
+    }
+
+    wa-popover::part(dialog) {
+      pointer-events: auto;
     }
 
     wa-popover::part(dialog)::backdrop {
@@ -423,27 +487,33 @@ export class TilePopupDialog extends LitElement {
       box-shadow: var(--dialog-box-shadow, var(--wa-shadow-l));
       min-width: var(--width);
       max-width: var(--width);
-      max-height: calc(var(--safe-height, 100vh) - var(--ha-space-20, 80px));
+      /* Never past the edge of the window, however far down the tile is */
+      max-height: min(
+        var(
+          --ha-dialog-max-height,
+          calc(var(--safe-height, 100vh) - var(--ha-space-20, 80px))
+        ),
+        var(--auto-size-available-height, 100vh)
+      );
       overflow: hidden;
       color: var(--primary-text-color);
+      backdrop-filter: var(--ha-dialog-surface-backdrop-filter, none);
+      user-select: text;
     }
 
     .popover-surface {
       display: flex;
       flex-direction: column;
-      max-height: inherit;
-      overflow: auto;
-      padding: var(--ha-space-4);
-    }
-
-    .bottom-sheet-surface {
-      display: flex;
-      flex-direction: column;
-      box-sizing: border-box;
       min-height: 0;
       max-height: inherit;
+    }
+
+    .body {
+      flex: 1;
+      min-height: 0;
       overflow: auto;
-      padding: var(--ha-space-4);
+      overscroll-behavior: contain;
+      padding: var(--dialog-content-padding);
     }
 
     /* The layout of a sections dashboard's grid section */

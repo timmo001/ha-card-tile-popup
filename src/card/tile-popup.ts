@@ -1,7 +1,7 @@
 import { repository } from "../../package.json";
 import type { CSSResultGroup } from "lit";
 import { LitElement, css, html, nothing, type PropertyValues } from "lit";
-import { customElement, property, state } from "lit/decorators.js";
+import { customElement, property, query, state } from "lit/decorators.js";
 import { assert } from "superstruct";
 import type { ActionHandlerEvent } from "../../vendor/home-assistant-frontend/src/data/lovelace/action_handler";
 import { computeCssColor } from "../../vendor/home-assistant-frontend/src/common/color/compute-color";
@@ -10,9 +10,13 @@ import {
   type TilePopupConfig,
   tilePopupConfigStruct,
 } from "./tile-popup-config";
-import type { TilePopupDialog } from "./tile-popup-dialog";
+import type {
+  TilePopupDialog,
+  TilePopupDialogParams,
+} from "./tile-popup-dialog";
 
 interface HomeAssistant {
+  localize?(key: string): string;
   themes: {
     darkMode?: boolean;
   };
@@ -95,21 +99,23 @@ export class TilePopup extends LitElement implements LovelaceCard {
 
   @state() private _config?: TilePopupConfig;
 
-  // Rendered in this card's shadow root rather than document.body, so it
-  // inherits the theme of wherever the card is, such as Home Assistant's embed
-  // components, which theme their cards inside their own shadow roots. The
-  // popover and bottom sheet open in the top layer, so the card can't clip them.
-  @state() private _dialogEl?: TilePopupDialog;
+  @query("ha-tile-container") private _container?: LitElement;
+
+  @state() private _open = false;
+
+  // Only set where there's no dialog manager to open the popup
+  private _ownDialog?: TilePopupDialog;
 
   protected override updated(changedProps: PropertyValues<this>): void {
     super.updated(changedProps);
+    void this._describePopup();
 
     if (!changedProps.has("hass") || !this.hass) {
       return;
     }
 
-    if (this._dialogEl) {
-      this._dialogEl.hass = this.hass;
+    if (this._ownDialog) {
+      this._ownDialog.hass = this.hass;
     }
 
     const previousHass: HomeAssistant | undefined = changedProps.get("hass");
@@ -177,36 +183,103 @@ export class TilePopup extends LitElement implements LovelaceCard {
           </ha-tile-info>
         </ha-tile-container>
       </ha-card>
-      ${this._dialogEl ?? nothing}
     `;
   }
 
-  private _handleAction = async (_ev: ActionHandlerEvent) => {
-    if (!this._config?.cards?.length || !this.hass) {
+  // ha-tile-container has no way to say that its button opens a dialog
+  private async _describePopup() {
+    const container = this._container;
+
+    await container?.updateComplete;
+
+    const button = container?.shadowRoot?.querySelector("[role='button']");
+
+    if (this._config?.cards.length) {
+      button?.setAttribute("aria-haspopup", "dialog");
+      button?.setAttribute("aria-expanded", String(this._open));
+    } else {
+      button?.removeAttribute("aria-haspopup");
+      button?.removeAttribute("aria-expanded");
+    }
+  }
+
+  private _handleAction = (_ev: ActionHandlerEvent) => {
+    if (!this._config?.cards?.length || !this.hass || this._open) {
       return;
     }
 
-    if (this._dialogEl) {
+    this._open = true;
+
+    const dialogParams: TilePopupDialogParams = {
+      title: this._config.label || CARD_NAME_FRIENDLY,
+      cards: this._config.cards,
+      width: this._config.width,
+      anchor: this,
+      onClosed: () => {
+        this._open = false;
+      },
+    };
+
+    if (!this._hasDialogManager()) {
+      void this._showOwnDialog(dialogParams);
+
       return;
     }
 
+    // Kept in this card's shadow root, so it has the theme of the view or
+    // section the card is in. It opens in the top layer, so nothing clips it.
+    this.dispatchEvent(
+      new CustomEvent("show-dialog", {
+        bubbles: true,
+        composed: true,
+        detail: {
+          dialogTag: "tile-popup-dialog",
+          dialogImport: () => import("./tile-popup-dialog"),
+          dialogParams,
+          parentElement: this,
+        },
+      })
+    );
+  };
+
+  // Home Assistant's embed components have no dialog manager. It also keeps
+  // one element per dialog tag, so a tile inside a popup opens its own.
+  private _hasDialogManager(): boolean {
+    let node: Node | null = this.parentNode;
+
+    while (node) {
+      if (node instanceof Element) {
+        if (node.localName === "tile-popup-dialog") {
+          return false;
+        }
+
+        if (node.localName === "home-assistant") {
+          return true;
+        }
+      }
+
+      node = node instanceof ShadowRoot ? node.host : node.parentNode;
+    }
+
+    return false;
+  }
+
+  private async _showOwnDialog(params: TilePopupDialogParams) {
     const { TilePopupDialog } = await import("./tile-popup-dialog");
     const dialog = new TilePopupDialog();
     dialog.hass = this.hass;
-    dialog.cards = this._config.cards;
-    dialog.anchor = this;
-    dialog.width = this._config.width;
+    dialog.addEventListener("dialog-closed", (ev) => {
+      ev.stopPropagation();
 
-    dialog.addEventListener("closed", (ev) => {
-      if (ev.target !== dialog) {
-        return;
+      if (ev.target === dialog) {
+        this._ownDialog = undefined;
+        dialog.remove();
       }
-
-      this._dialogEl = undefined;
     });
-
-    this._dialogEl = dialog;
-  };
+    dialog.showDialog(params);
+    this._ownDialog = dialog;
+    this.renderRoot.append(dialog);
+  }
 
   static get styles(): CSSResultGroup {
     return [
