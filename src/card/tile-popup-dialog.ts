@@ -372,14 +372,20 @@ export class TilePopupDialog extends LitElement {
       return;
     }
 
-    // A press or Escape meant for a popup or more-info dialog on top of this
-    const moreInfoDialog = document
-      .querySelector("home-assistant")
-      ?.shadowRoot?.querySelector("ha-more-info-dialog");
+    // A press or Escape meant for a popup or another dialog on top of this.
+    // The dialog manager keeps the tag of the top dialog in the history state.
+    // Back clears that but leaves a confirmation open, which keeps the focus.
+    const historyState: { dialog?: string } | null = window.history.state;
+    const topDialog = historyState?.dialog;
+
+    const focusIsElsewhere =
+      document.activeElement !== document.body &&
+      !this.shadowRoot?.activeElement;
 
     if (
       openPopovers[openPopovers.length - 1] !== this ||
-      moreInfoDialog?.shadowRoot?.children.length
+      (topDialog !== undefined && topDialog !== this.localName) ||
+      focusIsElsewhere
     ) {
       ev.preventDefault();
     }
