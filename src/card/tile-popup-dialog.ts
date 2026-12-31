@@ -117,6 +117,9 @@ export class TilePopupDialog extends LitElement {
 
   private _closing?: { promise: Promise<boolean>; resolve: () => void };
 
+  // True while the dialog manager moves the element to the tile that opens it
+  private _moving = false;
+
   public showDialog(params: TilePopupDialogParams): void {
     this._usePopover =
       !window.matchMedia(BOTTOM_SHEET_MEDIA_QUERY).matches &&
@@ -125,6 +128,10 @@ export class TilePopupDialog extends LitElement {
     this._params = params;
     this._open = true;
     this._allowPopoverHide = false;
+    this._moving = true;
+    queueMicrotask(() => {
+      this._moving = false;
+    });
 
     const width = computeTilePopupPopoverWidth(params.width);
 
@@ -162,12 +169,11 @@ export class TilePopupDialog extends LitElement {
     super.disconnectedCallback();
 
     // The dialog manager keeps one element and moves it to the tile that opens
-    // it, which disconnects it for a moment
-    queueMicrotask(() => {
-      if (!this.isConnected) {
-        this._handleClosed();
-      }
-    });
+    // it. Any other move, such as a view laying its cards out again, takes the
+    // popover out of the top layer, so it closes.
+    if (!this._moving) {
+      this._handleClosed();
+    }
   }
 
   protected willUpdate(changedProperties: PropertyValues<this>) {
