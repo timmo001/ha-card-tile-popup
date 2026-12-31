@@ -53,6 +53,10 @@ export interface TilePopupDialogParams {
 // The same as Home Assistant's ha-adaptive-dialog
 const BOTTOM_SHEET_MEDIA_QUERY = "(max-width: 870px), (max-height: 500px)";
 
+// The part of it that lays the page out again, which moves the tile. Height is
+// left out, as an on-screen keyboard changes it while typing in the popup.
+const NARROW_MEDIA_QUERY = "(max-width: 870px)";
+
 const CLOSE_ICON_PATH =
   "M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z";
 
@@ -117,6 +121,9 @@ export class TilePopupDialog extends LitElement {
 
   private _closing?: { promise: Promise<boolean>; resolve: () => void };
 
+  // Set while a popover is open
+  private _narrowMediaQuery?: MediaQueryList;
+
   // True while the dialog manager moves the element to the tile that opens it
   private _moving = false;
 
@@ -132,6 +139,14 @@ export class TilePopupDialog extends LitElement {
     queueMicrotask(() => {
       this._moving = false;
     });
+
+    this._narrowMediaQuery?.removeEventListener("change", this._close);
+    this._narrowMediaQuery = undefined;
+
+    if (this._usePopover) {
+      this._narrowMediaQuery = window.matchMedia(NARROW_MEDIA_QUERY);
+      this._narrowMediaQuery.addEventListener("change", this._close);
+    }
 
     const width = computeTilePopupPopoverWidth(params.width);
 
@@ -411,6 +426,9 @@ export class TilePopupDialog extends LitElement {
   };
 
   private _handleClosed() {
+    this._narrowMediaQuery?.removeEventListener("change", this._close);
+    this._narrowMediaQuery = undefined;
+
     if (this._openPopoverAnimationFrame !== undefined) {
       cancelAnimationFrame(this._openPopoverAnimationFrame);
       this._openPopoverAnimationFrame = undefined;
