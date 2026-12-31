@@ -1,6 +1,7 @@
 {
   "name": "ha-card-tile-popup",
   "version": "0.0.1",
+  "private": true,
   "type": "module",
   "description": "Home Assistant Tile Popup Card",
   "main": "dist/tile-popup.js",
