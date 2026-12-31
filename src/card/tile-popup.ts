@@ -60,6 +60,9 @@ declare global {
   }
 }
 
+// Home Assistant's dialogs, which the dialogs it opens are built from
+const DIALOG_TAGS = ["ha-dialog", "ha-adaptive-dialog", "ha-bottom-sheet"];
+
 const customCards = window.customCards ?? [];
 
 if (!window.customCards) {
@@ -220,7 +223,9 @@ export class TilePopup extends LitElement implements LovelaceCard {
       },
     };
 
-    if (!this._hasDialogManager()) {
+    const { hasDialogManager, inDialog } = this._findSurroundings();
+
+    if (!hasDialogManager) {
       void this._showOwnDialog(dialogParams);
 
       return;
@@ -228,6 +233,8 @@ export class TilePopup extends LitElement implements LovelaceCard {
 
     // Kept in this card's shadow root, so it has the theme of the view or
     // section the card is in. It opens in the top layer, so nothing clips it.
+    // Inside a dialog, such as the card editor's preview, it goes beside that
+    // dialog instead, which would also close on an Escape meant for the popup.
     this.dispatchEvent(
       new CustomEvent("show-dialog", {
         bubbles: true,
@@ -236,7 +243,7 @@ export class TilePopup extends LitElement implements LovelaceCard {
           dialogTag: "tile-popup-dialog",
           dialogImport: () => import("./tile-popup-dialog"),
           dialogParams,
-          parentElement: this,
+          parentElement: inDialog ? undefined : this,
         },
       })
     );
@@ -244,24 +251,27 @@ export class TilePopup extends LitElement implements LovelaceCard {
 
   // Home Assistant's embed components have no dialog manager. It also keeps
   // one element per dialog tag, so a tile inside a popup opens its own.
-  private _hasDialogManager(): boolean {
+  private _findSurroundings() {
     let node: Node | null = this.parentNode;
+    let inDialog = false;
 
     while (node) {
       if (node instanceof Element) {
         if (node.localName === "tile-popup-dialog") {
-          return false;
+          break;
         }
 
         if (node.localName === "home-assistant") {
-          return true;
+          return { hasDialogManager: true, inDialog };
         }
+
+        inDialog ||= DIALOG_TAGS.includes(node.localName);
       }
 
       node = node instanceof ShadowRoot ? node.host : node.parentNode;
     }
 
-    return false;
+    return { hasDialogManager: false, inDialog };
   }
 
   private async _showOwnDialog(params: TilePopupDialogParams) {
