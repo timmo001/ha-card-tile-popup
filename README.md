@@ -44,4 +44,4 @@ cards:
 
 The popup has the label as its title. It opens beside the tile, or as a bottom sheet on a small screen. Close it with the close button, Escape, the browser's Back button or a press outside it.
 
-The page still scrolls while the popover is open, and the popover moves with the tile. Set `lock_scroll: true` to keep the page from scrolling. The bottom sheet always does.
+The page still scrolls while the popover is open, and the popover moves with the tile. It closes once the tile has left the screen. Set `lock_scroll: true` to keep the page from scrolling. The bottom sheet always does.

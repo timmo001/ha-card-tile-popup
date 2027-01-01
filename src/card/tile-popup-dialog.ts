@@ -130,6 +130,30 @@ export class TilePopupDialog extends LitElement {
   // Set while a popover is open
   private _narrowMediaQuery?: MediaQueryList;
 
+  // The window's height when the popover opened
+  private _openedHeight = 0;
+
+  // Closes the popover once the tile has left the screen, but not when an
+  // on-screen keyboard covers the tile while typing in the popup
+  private _tileObserver = new IntersectionObserver((entries) => {
+    const last = entries[entries.length - 1];
+
+    if (last.isIntersecting) {
+      return;
+    }
+
+    const { top, bottom } = last.boundingClientRect;
+
+    const behindKeyboard =
+      window.innerHeight < this._openedHeight &&
+      bottom > 0 &&
+      top < this._openedHeight;
+
+    if (!behindKeyboard) {
+      this._close();
+    }
+  });
+
   // True while the dialog manager moves the element to the tile that opens it
   private _moving = false;
 
@@ -384,6 +408,9 @@ export class TilePopupDialog extends LitElement {
       if (this._params?.lockScroll) {
         scrollLocks.add(this);
         unlockBodyScroll ??= lockBodyScroll();
+      } else if (this._params) {
+        this._openedHeight = window.innerHeight;
+        this._tileObserver.observe(this._params.anchor);
       }
     }
   };
@@ -448,6 +475,7 @@ export class TilePopupDialog extends LitElement {
   };
 
   private _handleClosed() {
+    this._tileObserver.disconnect();
     this._narrowMediaQuery?.removeEventListener("change", this._close);
     this._narrowMediaQuery = undefined;
 
