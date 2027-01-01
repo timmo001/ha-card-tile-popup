@@ -2,6 +2,7 @@ import {
   array,
   any,
   assign,
+  boolean,
   number,
   object,
   optional,
@@ -30,6 +31,7 @@ export interface TilePopupConfig extends LovelaceCardConfig {
   icon?: string;
   icon_color?: string;
   width?: number | `${number}px`;
+  lock_scroll?: boolean;
   cards: LovelaceCardConfig[];
 }
 
@@ -81,6 +83,7 @@ export const tilePopupConfigStruct = assign(
     icon: optional(string()),
     icon_color: optional(string()),
     width: optional(widthStruct),
+    lock_scroll: optional(boolean()),
     cards: array(any()),
   })
 );

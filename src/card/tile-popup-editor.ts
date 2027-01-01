@@ -89,6 +89,15 @@ const CARD_WIDTH_SCHEMA: readonly HaFormSchema[] = [
   },
 ] as const;
 
+const CARD_LOCK_SCHEMA: readonly HaFormSchema[] = [
+  {
+    name: "lock_scroll",
+    selector: {
+      boolean: {},
+    },
+  },
+] as const;
+
 const CARD_SCHEMA: readonly HaFormSchema[] = [
   {
     name: "",
@@ -138,6 +147,8 @@ const computeLabel = (schema: HaFormSchema): string | undefined => {
       return "Icon color";
     case "width":
       return "Popover width";
+    case "lock_scroll":
+      return "Lock the page";
     default:
       return undefined;
   }
@@ -147,6 +158,8 @@ const computeHelper = (schema: HaFormSchema): string | undefined => {
   switch (schema.name) {
     case "width":
       return "Matches the sections view sizing scale. Use YAML with a px string for an exact width override.";
+    case "lock_scroll":
+      return "The page can't be scrolled while the popover is open.";
     default:
       return undefined;
   }
@@ -243,6 +256,14 @@ export class TilePopupEditor extends LitElement {
           .computeLabel=${computeLabel}
           .computeHelper=${computeHelper}
           @value-changed=${this._handleWidthValueChanged}
+        ></ha-form>
+        <ha-form
+          .hass=${this.hass}
+          .data=${this._config}
+          .schema=${CARD_LOCK_SCHEMA}
+          .computeLabel=${computeLabel}
+          .computeHelper=${computeHelper}
+          @value-changed=${this._handleValueChanged}
         ></ha-form>
       </div>
       <div class="card-config">
@@ -358,6 +379,10 @@ export class TilePopupEditor extends LitElement {
       ...ev.detail.value,
       cards: this._config.cards,
     } satisfies TilePopupConfig;
+
+    if (!config.lock_scroll) {
+      delete config.lock_scroll;
+    }
 
     this._config = config;
     emitConfigChanged(this, config);

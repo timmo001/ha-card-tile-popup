@@ -46,6 +46,7 @@ export interface TilePopupDialogParams {
   title: string;
   cards: LovelaceCardConfig[];
   width?: TilePopupConfig["width"];
+  lockScroll?: boolean;
   anchor: Element;
   onClosed: () => void;
 }
@@ -65,8 +66,11 @@ type WaPopoverElement = HTMLElement & {
 };
 
 // The open popovers, the top one last. Web Awesome closes every other one on
-// Escape and when one opens, and the page stays locked until the last closes.
+// Escape and when one opens.
 const openPopovers: TilePopupDialog[] = [];
+
+// The ones that keep the page from scrolling, which ends with the last of them
+const scrollLocks = new Set<TilePopupDialog>();
 
 let unlockBodyScroll: (() => void) | undefined;
 
@@ -116,6 +120,8 @@ export class TilePopupDialog extends LitElement {
   private _usePopover = false;
 
   private _allowPopoverHide = false;
+
+  private _pressedOutside = false;
 
   private _openPopoverAnimationFrame?: number;
 
@@ -335,6 +341,7 @@ export class TilePopupDialog extends LitElement {
       without-arrow
       trap-focus
       @pointerdown=${this._handlePopoverPointerDown}
+      @click=${this._handlePopoverClick}
       @wa-show=${this._handlePopoverShow}
       @wa-hide=${this._handlePopoverHide}
       @wa-after-hide=${this._handlePopoverAfterHide}
@@ -372,18 +379,33 @@ export class TilePopupDialog extends LitElement {
         "aria-label",
         this._params?.title ?? ""
       );
-      unlockBodyScroll ??= lockBodyScroll();
       openPopovers.push(this);
+
+      if (this._params?.lockScroll) {
+        scrollLocks.add(this);
+        unlockBodyScroll ??= lockBodyScroll();
+      }
     }
   };
 
   // A press outside the popover lands on its dialog, not its body
-  private _handlePopoverPointerDown = (ev: PointerEvent) => {
+  private _isOutside(ev: Event): boolean {
     const dialog = this._popoverDialog;
     const body = this._popover?.shadowRoot?.querySelector(".body");
     const path = ev.composedPath();
 
-    if (dialog && path.includes(dialog) && !(body && path.includes(body))) {
+    return Boolean(
+      dialog && path.includes(dialog) && !(body && path.includes(body))
+    );
+  }
+
+  private _handlePopoverPointerDown = (ev: PointerEvent) => {
+    this._pressedOutside = this._isOutside(ev);
+  };
+
+  // Not as soon as it's pressed: a finger may be there to scroll the page
+  private _handlePopoverClick = (ev: MouseEvent) => {
+    if (this._pressedOutside && this._isOutside(ev)) {
       this._close();
     }
   };
@@ -436,11 +458,13 @@ export class TilePopupDialog extends LitElement {
 
     if (openPopovers.includes(this)) {
       openPopovers.splice(openPopovers.indexOf(this), 1);
+    }
 
-      if (!openPopovers.length) {
-        unlockBodyScroll?.();
-        unlockBodyScroll = undefined;
-      }
+    scrollLocks.delete(this);
+
+    if (!scrollLocks.size) {
+      unlockBodyScroll?.();
+      unlockBodyScroll = undefined;
     }
 
     const params = this._params;

@@ -217,6 +217,7 @@ export class TilePopup extends LitElement implements LovelaceCard {
       title: this._config.label || CARD_NAME_FRIENDLY,
       cards: this._config.cards,
       width: this._config.width,
+      lockScroll: this._config.lock_scroll === true,
       anchor: this,
       onClosed: () => {
         this._open = false;
