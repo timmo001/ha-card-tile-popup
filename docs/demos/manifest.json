@@ -1,0 +1,22 @@
+{
+  "demos": {
+    "tile-popup": {
+      "src": "https://files.timmo.dev/public/demos/ha-card-tile-popup/tile-popup-9a3a55e09d37.mp4",
+      "poster": "https://files.timmo.dev/public/demos/ha-card-tile-popup/tile-popup-9a3a55e09d37.webp",
+      "captions": "https://files.timmo.dev/public/demos/ha-card-tile-popup/tile-popup-9a3a55e09d37.vtt",
+      "width": 1920,
+      "height": 1080,
+      "title": "Tile Popup",
+      "transcript": "- Each room is a single tile\n- Press Kitchen to open its lights under the tile\n- Drag the slider to make the kitchen brighter\n- Press the icon to turn on the dining table light\n- Press Escape to close it\n- Each tile opens its own popup\n- The close button works too",
+      "length": 25.7,
+      "size": 616396,
+      "made": "2027-01-02T18:19:28.343Z",
+      "hash": {
+        "demo": "4b0be7397743",
+        "make": "6461aceb0981",
+        "watch": "ae9036ab646b"
+      },
+      "crossorigin": "anonymous"
+    }
+  }
+}

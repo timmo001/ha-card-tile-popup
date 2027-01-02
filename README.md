@@ -5,6 +5,8 @@ A custom Home Assistant card that displays a tile which shows a popup containing
 > [!WARNING]
 > This card is experimental, breaking changes may occur. No support will be given
 
+[![Demo video of the card: opening a room's lights under its tile, changing them and closing the popup](https://files.timmo.dev/public/demos/ha-card-tile-popup/tile-popup-9a3a55e09d37.webp)](https://files.timmo.dev/public/demos/ha-card-tile-popup/tile-popup-9a3a55e09d37.mp4)
+
 <img width="776" height="1108" alt="image" src="https://github.com/user-attachments/assets/65103d00-4980-4a37-98ff-1a711bc48795" />
 
 <!-- ha-marketplace:exclude-start -->

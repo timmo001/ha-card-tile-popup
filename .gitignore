@@ -1,6 +1,7 @@
 node_modules
 dist
 .env
+docs/demos/.out/
 .fallow
 .hass_dev/*
 !.hass_dev/configuration.yaml

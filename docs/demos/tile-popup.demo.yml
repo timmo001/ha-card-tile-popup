@@ -1,0 +1,33 @@
+# The full clip, from the take of `scripts/demos/take.sh clip`. DEMO_TAKES
+# names the folder it's in. No end card.
+title: Tile Popup
+source: recording
+tagline: A tile that opens a popup of cards
+note: Made-up home
+recording:
+  make: scripts/demos/tile-popup.mjs
+steps:
+  - id: rooms
+    caption: Each room is a single tile
+  - id: open
+    caption: Press Kitchen to open its lights under the tile
+  - id: slide
+    caption: Drag the slider to make the kitchen brighter
+  - id: dining
+    caption: Press the icon to turn on the dining table light
+  - id: escape
+    caption: Press Escape to close it
+  - id: other
+    caption: Each tile opens its own popup
+  - id: close
+    caption: The close button works too
+poster: dining
+watch:
+  - scripts/demos/home/home.py
+  - scripts/demos/home/setup.mjs
+  - scripts/demos/home/api.mjs
+  - scripts/demos/home/configuration.yaml
+  - scripts/demos/lib.mjs
+  - scripts/demos/record.mjs
+  - scripts/demos/cards.mjs
+  - scripts/demos/sizes.mjs
