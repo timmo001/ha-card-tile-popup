@@ -211,8 +211,8 @@ importers:
         specifier: 7.2.1
         version: 7.2.1(@babel/core@8.1.9)
       '@timmo001/oxlint-rules':
-        specifier: 0.7.1
-        version: 0.7.1(@oxlint/plugins@1.100.0)(oxlint@1.100.0(oxlint-tsgolint@7.1.2000))
+        specifier: 0.7.2
+        version: 0.7.2(@oxlint/plugins@1.100.0)(oxlint@1.100.0(oxlint-tsgolint@7.1.2000))
       oxlint:
         specifier: 1.100.0
         version: 1.100.0(oxlint-tsgolint@7.1.2000)
@@ -1055,8 +1055,8 @@ packages:
       rollup:
         optional: true
 
-  '@timmo001/oxlint-rules@0.7.1':
-    resolution: {integrity: sha512-d4ZmZ03tWs4l0AKhrDWOaKayLC56HH0EtmhFb2GGMD1kOxN7Nkzo3p1wSNJFpJ06O9rj8TF7VJThYdpmTprxLg==}
+  '@timmo001/oxlint-rules@0.7.2':
+    resolution: {integrity: sha512-eAWC8xTMYTMxfyoHtuEPufepeoGmL5pQOuSGyOeYwvL56kZllWlYfSc8COmK6Zgy0YShILw5MdeIqpb+48waUQ==}
     engines: {node: '>=20'}
     hasBin: true
     peerDependencies:
@@ -2188,7 +2188,7 @@ snapshots:
       estree-walker: 2.0.2
       picomatch: 4.0.7
 
-  '@timmo001/oxlint-rules@0.7.1(@oxlint/plugins@1.100.0)(oxlint@1.100.0(oxlint-tsgolint@7.1.2000))':
+  '@timmo001/oxlint-rules@0.7.2(@oxlint/plugins@1.100.0)(oxlint@1.100.0(oxlint-tsgolint@7.1.2000))':
     dependencies:
       '@oxlint/plugins': 1.100.0
       oxlint: 1.100.0(oxlint-tsgolint@7.1.2000)
